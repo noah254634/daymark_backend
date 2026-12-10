@@ -48,7 +48,7 @@ router.route("/:id")
     )
     .delete(
         authenticate,
-        authorize("SUPER_ADMIN"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateAuthorId,
         deleteAuthor
     );

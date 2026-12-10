@@ -3,6 +3,11 @@ import ApiResponse from "../../utils/ApiResponse.js";
 import commentService from "./comment.service.js";
 
 export const getComments = asyncHandler(async (req, res) => {
+    const { comments, meta } = await commentService.getPublicComments(req.query);
+    return res.status(200).json(new ApiResponse(200, "Comments retrieved successfully", comments, meta));
+});
+
+export const getModerationComments = asyncHandler(async (req, res) => {
     const { comments, meta } = await commentService.getAllComments(req.query);
     return res.status(200).json(new ApiResponse(200, "Comments retrieved successfully", comments, meta));
 });
@@ -14,7 +19,7 @@ export const getCommentById = asyncHandler(async (req, res) => {
 
 export const createComment = asyncHandler(async (req, res) => {
     const comment = await commentService.createComment(req.body, req.user);
-    return res.status(201).json(new ApiResponse(201, "Comment submitted successfully (pending moderation)", comment));
+    return res.status(201).json(new ApiResponse(201, "Comment posted successfully", comment));
 });
 
 export const updateComment = asyncHandler(async (req, res) => {

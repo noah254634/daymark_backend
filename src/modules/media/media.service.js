@@ -151,6 +151,8 @@ class MediaService {
             if (r2Meta.ContentLength) {
                 media.sizeBytes = r2Meta.ContentLength;
             }
+
+            media.publicUrl = getR2PublicUrl(media.storageKey);
         }
 
         media.isActive = true;

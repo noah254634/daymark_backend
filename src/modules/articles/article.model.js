@@ -39,6 +39,13 @@ const articleSchema = new mongoose.Schema(
             required: true
         },
 
+        byline: {
+            type: String,
+            trim: true,
+            maxlength: 80,
+            default: "Daymark Editorial"
+        },
+
         // Additional contributors
         contributors: [
             {
@@ -106,6 +113,24 @@ const articleSchema = new mongoose.Schema(
         },
 
         viewCount: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+
+        uniqueReaderCount: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+
+        totalReadSeconds: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+
+        readSessionCount: {
             type: Number,
             default: 0,
             min: 0

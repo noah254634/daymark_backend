@@ -3,17 +3,16 @@ import ApiError from "../utils/ApiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { verifyToken } from "../utils/auth.js";
 
-const authenticate = asyncHandler(async (req, res, next) => {
-    let token = null;
+const getRequestToken = (req) => {
+    if (req.cookies?.token) return req.cookies.token;
+    if (req.headers.authorization?.startsWith("Bearer ")) {
+        return req.headers.authorization.split(" ")[1];
+    }
+    return null;
+};
 
-    // 1. Check httpOnly cookie first (standard for browser sessions)
-    if (req.cookies && req.cookies.token) {
-        token = req.cookies.token;
-    }
-    // 2. Fall back to Authorization: Bearer <token> (mobile apps, Postman, scripts)
-    else if (req.headers.authorization && req.headers.authorization.startsWith("Bearer ")) {
-        token = req.headers.authorization.split(" ")[1];
-    }
+const authenticate = asyncHandler(async (req, res, next) => {
+    const token = getRequestToken(req);
 
     if (!token) {
         throw new ApiError(401, "Access denied. No authentication session or token provided");
@@ -40,6 +39,22 @@ const authenticate = asyncHandler(async (req, res, next) => {
 
     req.user = user;
     next();
+});
+
+export const optionalAuthenticate = asyncHandler(async (req, res, next) => {
+    const token = getRequestToken(req);
+    if (!token) return next();
+
+    let decoded;
+    try {
+        decoded = verifyToken(token);
+    } catch {
+        return next();
+    }
+
+    const user = await User.findById(decoded.id);
+    if (user?.isActive) req.user = user;
+    return next();
 });
 
 export default authenticate;

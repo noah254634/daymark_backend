@@ -56,7 +56,7 @@ class CategoryService {
         const { page, limit, skip } = parsePagination(query);
         const filter = {
             category: category._id,
-            status: query.status || "PUBLISHED"
+            status: "PUBLISHED"
         };
 
         const [articles, total] = await Promise.all([

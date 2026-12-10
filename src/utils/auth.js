@@ -50,3 +50,11 @@ export const getClearCookieOptions = () => ({
     secure: env.NODE_ENV === "production",
     sameSite: env.NODE_ENV === "production" ? "none" : "lax"
 });
+
+export const getVisitorCookieOptions = () => ({
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: env.NODE_ENV === "production" ? "none" : "lax",
+    maxAge: 400 * 24 * 60 * 60 * 1000,
+    path: "/"
+});

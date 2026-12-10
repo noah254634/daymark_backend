@@ -52,7 +52,7 @@ class AuthorService {
         const { page, limit, skip } = parsePagination(query);
         const filter = {
             $or: [{ author: author._id }, { contributors: author._id }],
-            status: query.status || "PUBLISHED"
+            status: "PUBLISHED"
         };
 
         const [articles, total] = await Promise.all([

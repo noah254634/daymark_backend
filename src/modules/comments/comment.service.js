@@ -4,6 +4,65 @@ import ApiError from "../../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta, isValidObjectId } from "../../utils/helpers.js";
 
 class CommentService {
+    async getPublicComments(query) {
+        if (!query.article || !isValidObjectId(query.article)) {
+            throw new ApiError(400, "A valid article ID is required");
+        }
+
+        const article = await Article.findOne({
+            _id: query.article,
+            status: "PUBLISHED"
+        }).select("_id");
+        if (!article) {
+            throw new ApiError(404, "Article not found");
+        }
+
+        const { page, limit, skip } = parsePagination(query);
+        const filter = {
+            article: query.article,
+            status: "APPROVED",
+            parentComment: null
+        };
+        const [comments, total] = await Promise.all([
+            Comment.find(filter)
+                .select("-guestEmail")
+                .populate("user", "name")
+                .sort({ createdAt: -1 })
+                .skip(skip)
+                .limit(limit)
+                .lean(),
+            Comment.countDocuments(filter)
+        ]);
+
+        const replies = comments.length
+            ? await Comment.find({
+                article: query.article,
+                status: "APPROVED",
+                parentComment: { $in: comments.map((comment) => comment._id) }
+            })
+                .select("-guestEmail")
+                .populate("user", "name")
+                .sort({ createdAt: 1 })
+                .lean()
+            : [];
+        const repliesByParent = new Map();
+        for (const reply of replies) {
+            const parentId = reply.parentComment.toString();
+            const parentReplies = repliesByParent.get(parentId) || [];
+            parentReplies.push(reply);
+            repliesByParent.set(parentId, parentReplies);
+        }
+        const commentsWithReplies = comments.map((comment) => ({
+            ...comment,
+            replies: repliesByParent.get(comment._id.toString()) || []
+        }));
+
+        return {
+            comments: commentsWithReplies,
+            meta: buildPaginationMeta(total, page, limit)
+        };
+    }
+
     async getAllComments(query) {
         const { page, limit, skip } = parsePagination(query);
         const filter = {};
@@ -61,27 +120,39 @@ class CommentService {
     async createComment(data, authenticatedUser) {
         const { article, guestName, guestEmail, body, parentComment } = data;
 
-        const articleExists = await Article.findById(article);
+        const articleExists = await Article.findOne({
+            _id: article,
+            status: "PUBLISHED"
+        });
         if (!articleExists) {
             throw new ApiError(404, "Article not found");
         }
 
         if (parentComment) {
-            const parent = await Comment.findById(parentComment);
+            const parent = await Comment.findOne({
+                _id: parentComment,
+                article,
+                status: "APPROVED"
+            });
             if (!parent) {
                 throw new ApiError(404, "Parent comment not found");
             }
         }
 
-        return await Comment.create({
+        const comment = await Comment.create({
             article,
             user: authenticatedUser ? authenticatedUser._id : null,
             guestName: authenticatedUser ? "" : guestName.trim(),
             guestEmail: authenticatedUser ? "" : (guestEmail || "").trim().toLowerCase(),
             body: body.trim(),
             parentComment: parentComment || null,
-            status: "PENDING"
+            status: "APPROVED"
         });
+
+        return Comment.findById(comment._id)
+            .select("-guestEmail")
+            .populate("user", "name")
+            .lean();
     }
 
     async updateBody(id, body) {

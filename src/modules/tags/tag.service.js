@@ -46,7 +46,7 @@ class TagService {
         const { page, limit, skip } = parsePagination(query);
         const filter = {
             tags: tag._id,
-            status: query.status || "PUBLISHED"
+            status: "PUBLISHED"
         };
 
         const [articles, total] = await Promise.all([

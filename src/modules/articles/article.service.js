@@ -1,9 +1,33 @@
 import Article from "./article.model.js";
 import Author from "../authors/author.model.js";
 import Category from "../categories/category.model.js";
-import Comment from "../comments/comments.model.js";
+import User from "../users/user.model.js";
 import ApiError from "../../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta, slugify, isValidObjectId } from "../../utils/helpers.js";
+import {
+    canEditPublishedArticle,
+    getStatusForActor
+} from "./article-policy.utils.js";
+
+const ALLOWED_UPDATE_FIELDS = [
+    "title",
+    "slug",
+    "excerpt",
+    "content",
+    "author",
+    "byline",
+    "contributors",
+    "category",
+    "tags",
+    "featuredImage",
+    "status",
+    "isFeatured",
+    "isBreaking",
+    "publishedAt",
+    "scheduledAt",
+    "readingTimeMinutes",
+    "seo"
+];
 
 const calculateReadingTime = (content) => {
     let text = "";
@@ -16,15 +40,40 @@ const calculateReadingTime = (content) => {
     return Math.max(1, Math.ceil(words / 200));
 };
 
+const DEFAULT_PUBLIC_BYLINE = "Daymark Editorial";
+
+const toPublicArticle = (article) => {
+    const data = article?.toObject ? article.toObject() : article;
+    const publicArticle = { ...data };
+    delete publicArticle.author;
+    delete publicArticle.contributors;
+    delete publicArticle.createdBy;
+    delete publicArticle.updatedBy;
+    return {
+        ...publicArticle,
+        byline: publicArticle.byline || DEFAULT_PUBLIC_BYLINE
+    };
+};
+
 class ArticleService {
     async getAllArticles(query) {
-        const { page, limit, skip } = parsePagination(query);
-        const filter = {};
+        return this.listArticles(query, { includeUnpublished: false });
+    }
 
-        if (query.status) {
+    async getManagedArticles(query, user) {
+        return this.listArticles(query, { includeUnpublished: true, user });
+    }
+
+    async listArticles(query, { includeUnpublished, user } = {}) {
+        const { page, limit, skip } = parsePagination(query);
+        const filter = includeUnpublished ? {} : { status: "PUBLISHED" };
+
+        if (includeUnpublished && query.status) {
             filter.status = query.status.toUpperCase();
-        } else if (!query.all) {
-            filter.status = "PUBLISHED";
+        }
+
+        if (includeUnpublished && user?.role === "JOURNALIST") {
+            filter.createdBy = user._id;
         }
 
         if (query.category) {
@@ -42,6 +91,15 @@ class ArticleService {
 
         if (query.author && isValidObjectId(query.author)) {
             filter.author = query.author;
+        }
+
+        if (
+            includeUnpublished &&
+            user?.role !== "JOURNALIST" &&
+            query.createdBy &&
+            isValidObjectId(query.createdBy)
+        ) {
+            filter.createdBy = query.createdBy;
         }
 
         if (query.isFeatured !== undefined) {
@@ -63,58 +121,92 @@ class ArticleService {
         const sortOrder = query.order === "asc" ? 1 : -1;
         const sortOptions = { [sortField]: sortOrder, createdAt: -1 };
 
+        const articlesQuery = Article.find(filter)
+            .populate("category", "name slug")
+            .populate("tags", "name slug")
+            .populate("featuredImage", "publicUrl altText caption")
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limit);
+        if (includeUnpublished) {
+            articlesQuery.populate("author", "name slug profileImage biography");
+        } else {
+            articlesQuery.select("-author -contributors");
+        }
+
         const [articles, total] = await Promise.all([
-            Article.find(filter)
-                .populate("author", "name slug profileImage biography")
-                .populate("category", "name slug")
-                .populate("tags", "name slug")
-                .populate("featuredImage", "publicUrl altText caption")
-                .sort(sortOptions)
-                .skip(skip)
-                .limit(limit)
-                .lean(),
+            articlesQuery.lean(),
             Article.countDocuments(filter)
         ]);
 
         const meta = buildPaginationMeta(total, page, limit);
-        return { articles, meta };
+        return {
+            articles: includeUnpublished ? articles : articles.map(toPublicArticle),
+            meta
+        };
     }
 
     async getBreakingNews(limitParam = 5) {
         const limit = Math.min(20, Math.max(1, parseInt(limitParam, 10) || 5));
 
-        return await Article.find({
+        const articles = await Article.find({
             status: "PUBLISHED",
             isBreaking: true
         })
-            .select("title slug excerpt publishedAt readingTimeMinutes category featuredImage")
+            .select("title slug excerpt byline publishedAt readingTimeMinutes category featuredImage")
             .populate("category", "name slug")
             .populate("featuredImage", "publicUrl altText")
             .sort({ publishedAt: -1 })
             .limit(limit)
             .lean();
+        return articles.map(toPublicArticle);
     }
 
     async getFeaturedArticles(limitParam = 6) {
         const limit = Math.min(20, Math.max(1, parseInt(limitParam, 10) || 6));
 
-        return await Article.find({
+        const articles = await Article.find({
             status: "PUBLISHED",
             isFeatured: true
         })
-            .populate("author", "name slug profileImage")
+            .select("-author -contributors")
             .populate("category", "name slug")
             .populate("tags", "name slug")
             .populate("featuredImage", "publicUrl altText caption")
             .sort({ publishedAt: -1 })
             .limit(limit)
             .lean();
+        return articles.map(toPublicArticle);
     }
 
     async getArticleByIdOrSlug(idOrSlug) {
-        const query = isValidObjectId(idOrSlug) ? { _id: idOrSlug } : { slug: idOrSlug.toLowerCase() };
+        const query = isValidObjectId(idOrSlug)
+            ? { _id: idOrSlug, status: "PUBLISHED" }
+            : { slug: idOrSlug.toLowerCase(), status: "PUBLISHED" };
 
-        const article = await Article.findOneAndUpdate(query, { $inc: { viewCount: 1 } }, { new: true })
+        const article = await Article.findOne(query)
+            .select("-author -contributors -createdBy -updatedBy")
+            .populate("category", "name slug description")
+            .populate("tags", "name slug")
+            .populate("featuredImage", "publicUrl altText caption width height");
+
+        if (!article) {
+            throw new ApiError(404, "Article not found");
+        }
+
+        return toPublicArticle(article);
+    }
+
+    async getManagedArticleByIdOrSlug(idOrSlug, user) {
+        const query = isValidObjectId(idOrSlug)
+            ? { _id: idOrSlug }
+            : { slug: idOrSlug.toLowerCase() };
+
+        if (user.role === "JOURNALIST") {
+            query.createdBy = user._id;
+        }
+
+        const article = await Article.findOne(query)
             .populate("author", "name slug profileImage biography socialLinks")
             .populate("contributors", "name slug profileImage")
             .populate("category", "name slug description")
@@ -130,7 +222,8 @@ class ArticleService {
         return article;
     }
 
-    async createArticle(data, userId) {
+    async createArticle(data, actor) {
+        const userId = actor?._id;
         const {
             title,
             slug,
@@ -155,6 +248,26 @@ class ArticleService {
         if (!authorId && userId) {
             const authorProfile = await Author.findOne({ user: userId });
             if (authorProfile) authorId = authorProfile._id;
+            if (!authorProfile) {
+                const user = await User.findById(userId).select("name");
+                if (user) {
+                    const baseSlug = slugify(user.name);
+                    let authorSlug = baseSlug;
+                    let suffix = 2;
+
+                    while (await Author.exists({ slug: authorSlug })) {
+                        authorSlug = `${baseSlug}-${suffix}`;
+                        suffix += 1;
+                    }
+
+                    const newAuthor = await Author.create({
+                        user: userId,
+                        name: user.name,
+                        slug: authorSlug
+                    });
+                    authorId = newAuthor._id;
+                }
+            }
         }
 
         if (!authorId) {
@@ -168,7 +281,7 @@ class ArticleService {
         }
 
         const finalReadingTime = readingTimeMinutes || calculateReadingTime(content);
-        const articleStatus = status || "DRAFT";
+        const articleStatus = getStatusForActor(status || "DRAFT", actor);
         let finalPublishedAt = publishedAt || null;
 
         if (articleStatus === "PUBLISHED" && !finalPublishedAt) {
@@ -202,8 +315,44 @@ class ArticleService {
             .populate("featuredImage", "publicUrl altText");
     }
 
-    async updateArticle(id, data, userId) {
-        const updates = { ...data };
+    async updateArticle(id, data, actor) {
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+            throw new ApiError(400, "Article update must be a JSON object");
+        }
+
+        const unsupportedField = Object.keys(data).find(
+            (field) => !ALLOWED_UPDATE_FIELDS.includes(field)
+        );
+        if (unsupportedField) {
+            throw new ApiError(400, `Unsupported article update field: ${unsupportedField}`);
+        }
+
+        const filter = { _id: id };
+        if (actor?.role === "JOURNALIST") {
+            filter.createdBy = actor._id;
+        }
+
+        const currentArticle = await Article.findOne(filter).select("status publishedAt");
+        if (!currentArticle) {
+            throw new ApiError(404, "Article not found");
+        }
+        if (
+            (currentArticle.status === "PUBLISHED" || currentArticle.publishedAt) &&
+            !canEditPublishedArticle(actor, currentArticle.publishedAt)
+        ) {
+            throw new ApiError(403, "The editor edit window has expired. Ask an admin to make changes.");
+        }
+
+        const updates = {};
+        for (const field of ALLOWED_UPDATE_FIELDS) {
+            if (Object.prototype.hasOwnProperty.call(data, field)) {
+                updates[field] = data[field];
+            }
+        }
+
+        if (updates.status) {
+            updates.status = getStatusForActor(updates.status, actor);
+        }
 
         if (updates.slug) {
             updates.slug = slugify(updates.slug);
@@ -217,18 +366,18 @@ class ArticleService {
             updates.readingTimeMinutes = calculateReadingTime(updates.content);
         }
 
-        if (userId) {
-            updates.updatedBy = userId;
+        if (actor?._id) {
+            updates.updatedBy = actor._id;
         }
 
         if (updates.status === "PUBLISHED") {
-            const current = await Article.findById(id).select("publishedAt");
+            const current = await Article.findOne(filter).select("publishedAt");
             if (current && !current.publishedAt && !updates.publishedAt) {
                 updates.publishedAt = new Date();
             }
         }
 
-        const article = await Article.findByIdAndUpdate(id, updates, {
+        const article = await Article.findOneAndUpdate(filter, updates, {
             new: true,
             runValidators: true
         })
@@ -244,15 +393,23 @@ class ArticleService {
         return article;
     }
 
-    async updateStatus(id, status, userId) {
-        const updates = { status: status.toUpperCase() };
-        if (userId) updates.updatedBy = userId;
+    async updateStatus(id, status, actor) {
+        const currentArticle = await Article.findById(id).select("status publishedAt");
+        if (!currentArticle) {
+            throw new ApiError(404, "Article not found");
+        }
+        if (
+            (currentArticle.status === "PUBLISHED" || currentArticle.publishedAt) &&
+            !canEditPublishedArticle(actor, currentArticle.publishedAt)
+        ) {
+            throw new ApiError(403, "The editor edit window has expired. Ask an admin to make changes.");
+        }
 
-        if (updates.status === "PUBLISHED") {
-            const current = await Article.findById(id).select("publishedAt");
-            if (current && !current.publishedAt) {
-                updates.publishedAt = new Date();
-            }
+        const updates = { status: getStatusForActor(status, actor) };
+        if (actor?._id) updates.updatedBy = actor._id;
+
+        if (updates.status === "PUBLISHED" && !currentArticle.publishedAt) {
+            updates.publishedAt = new Date();
         }
 
         const article = await Article.findByIdAndUpdate(id, updates, {
@@ -269,14 +426,8 @@ class ArticleService {
         return article;
     }
 
-    async deleteArticle(id) {
-        const article = await Article.findByIdAndDelete(id);
-        if (!article) {
-            throw new ApiError(404, "Article not found");
-        }
-
-        await Comment.deleteMany({ article: id });
-        return true;
+    async archiveArticle(id, actor) {
+        return this.updateStatus(id, "ARCHIVED", actor);
     }
 }
 

@@ -62,6 +62,7 @@ export const getR2ObjectMetadata = async (key) => {
  */
 export const getR2PublicUrl = (key) => {
     if (!key) return null;
+    if (!env.R2_PUBLIC_URL) return null;
     const base = env.R2_PUBLIC_URL.replace(/\/+$/, "");
     return `${base}/${key.replace(/^\/+/, "")}`;
 };

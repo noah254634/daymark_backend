@@ -1,6 +1,7 @@
 import express from "express";
 import {
     getComments,
+    getModerationComments,
     getCommentById,
     createComment,
     updateComment,
@@ -13,26 +14,25 @@ import {
     validateUpdateCommentBody,
     validateCommentStatus
 } from "./comment.validation.js";
-import authenticate from "../../middleware/authenticate.js";
+import authenticate, { optionalAuthenticate } from "../../middleware/authenticate.js";
 import authorize from "../../middleware/authorize.js";
 
 const router = express.Router();
 
-// Optional authentication middleware for comment creation (attaches user if token present)
-const optionalAuth = (req, res, next) => {
-    if (req.headers.authorization && req.headers.authorization.startsWith("Bearer ")) {
-        return authenticate(req, res, next);
-    }
-    next();
-};
+// Public comments are always limited to published articles and approved comments.
+router.get(
+    "/moderation",
+    authenticate,
+    authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+    getModerationComments
+);
 
-// Public reading and posting
 router.route("/")
     .get(getComments)
-    .post(optionalAuth, validateCreateComment, createComment);
+    .post(optionalAuthenticate, validateCreateComment, createComment);
 
 router.route("/:id")
-    .get(validateCommentId, getCommentById)
+    .get(authenticate, authorize("SUPER_ADMIN", "ADMIN", "EDITOR"), validateCommentId, getCommentById)
     .put(authenticate, validateCommentId, validateUpdateCommentBody, updateComment)
     .delete(authenticate, authorize("SUPER_ADMIN", "ADMIN", "EDITOR"), validateCommentId, deleteComment);
 

@@ -1,21 +1,25 @@
 import express from "express";
 import {
     getArticles,
+    getManagedArticles,
     getBreakingNews,
     getFeaturedArticles,
     getArticleByIdOrSlug,
+    getManagedArticleByIdOrSlug,
+    recordArticleVisit,
     createArticle,
     updateArticle,
     updateArticleStatus,
-    deleteArticle
+    archiveArticle
 } from "./article.controller.js";
 import {
     validateArticleId,
     validateCreateArticle,
     validateUpdateArticle,
-    validateArticleStatus
+    validateArticleStatus,
+    validateArticleTracking
 } from "./article.validation.js";
-import authenticate from "../../middleware/authenticate.js";
+import authenticate, { optionalAuthenticate } from "../../middleware/authenticate.js";
 import authorize from "../../middleware/authorize.js";
 
 const router = express.Router();
@@ -24,6 +28,29 @@ const router = express.Router();
 router.get("/", getArticles);
 router.get("/feed/breaking", getBreakingNews);
 router.get("/feed/featured", getFeaturedArticles);
+
+// Staff article management
+router.get(
+    "/manage",
+    authenticate,
+    authorize("SUPER_ADMIN", "ADMIN", "EDITOR", "JOURNALIST"),
+    getManagedArticles
+);
+router.get(
+    "/manage/:idOrSlug",
+    authenticate,
+    authorize("SUPER_ADMIN", "ADMIN", "EDITOR", "JOURNALIST"),
+    getManagedArticleByIdOrSlug
+);
+
+router.post(
+    "/:id/track",
+    optionalAuthenticate,
+    validateArticleId,
+    validateArticleTracking,
+    recordArticleVisit
+);
+
 router.get("/:idOrSlug", getArticleByIdOrSlug);
 
 // Protected authoring and editing routes
@@ -54,7 +81,7 @@ router.route("/:id")
         authenticate,
         authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
         validateArticleId,
-        deleteArticle
+        archiveArticle
     );
 
 router.patch(

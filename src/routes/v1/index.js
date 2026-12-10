@@ -9,6 +9,7 @@ import tagRoutes from "../../modules/tags/tag.routes.js";
 import mediaRoutes from "../../modules/media/media.routes.js";
 import commentRoutes from "../../modules/comments/comment.routes.js";
 import newsletterRoutes from "../../modules/newsletters/newsletter.routes.js";
+import dashboardRoutes from "../../modules/dashboard/dashboard.routes.js";
 
 const router = express.Router();
 
@@ -21,5 +22,6 @@ router.use("/tags", tagRoutes);
 router.use("/media", mediaRoutes);
 router.use("/comments", commentRoutes);
 router.use("/newsletters", newsletterRoutes);
+router.use("/dashboard", dashboardRoutes);
 
 export default router;

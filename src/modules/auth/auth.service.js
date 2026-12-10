@@ -3,7 +3,7 @@ import ApiError from "../../utils/ApiError.js";
 import { hashPassword, comparePassword, generateToken } from "../../utils/auth.js";
 
 class AuthService {
-    async register({ name, email, password, role = "JOURNALIST" }) {
+    async register({ name, email, password }) {
         const normalizedEmail = email.toLowerCase().trim();
 
         const existingUser = await User.findOne({ email: normalizedEmail });
@@ -17,7 +17,7 @@ class AuthService {
             name: name.trim(),
             email: normalizedEmail,
             passwordHash,
-            role,
+            role: "JOURNALIST",
             isActive: true,
             isVerified: false
         });

@@ -20,13 +20,13 @@ const router = express.Router();
 router.use(authenticate);
 
 router.route("/")
-    .get(authorize("SUPER_ADMIN", "ADMIN", "EDITOR"), getUsers)
+    .get(authorize("SUPER_ADMIN", "ADMIN"), getUsers)
     .post(authorize("SUPER_ADMIN", "ADMIN"), validateCreateUser, createUser);
 
 router.route("/:id")
-    .get(validateUserIdParam, getUserById)
+    .get(authorize("SUPER_ADMIN", "ADMIN"), validateUserIdParam, getUserById)
     .put(authorize("SUPER_ADMIN", "ADMIN"), validateUserIdParam, validateUpdateUser, updateUser)
     .patch(authorize("SUPER_ADMIN", "ADMIN"), validateUserIdParam, validateUpdateUser, updateUser)
-    .delete(authorize("SUPER_ADMIN"), validateUserIdParam, deleteUser);
+    .delete(authorize("SUPER_ADMIN", "ADMIN"), validateUserIdParam, deleteUser);
 
 export default router;
