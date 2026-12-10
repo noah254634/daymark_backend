@@ -16,6 +16,7 @@ const env = {
     PORT: process.env.PORT || 5000,
     NODE_ENV,
     MONGO_URI: process.env.MONGO_URI,
+    CORS_ORIGINS: process.env.CORS_ORIGINS || "",
 
     // Authentication
     JWT_SECRET: jwtSecret,
