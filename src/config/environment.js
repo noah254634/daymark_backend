@@ -10,6 +10,12 @@ if (NODE_ENV === "production" && (!configuredJwtSecret || configuredJwtSecret.le
     throw new Error("JWT_SECRET must be set to at least 32 characters in production");
 }
 
+if (NODE_ENV !== "production" && !configuredJwtSecret) {
+    console.warn(
+        "JWT_SECRET is not configured. Development tokens will be invalidated when the server restarts."
+    );
+}
+
 const jwtSecret = configuredJwtSecret || randomBytes(32).toString("hex");
 
 const env = {

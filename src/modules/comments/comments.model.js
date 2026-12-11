@@ -51,7 +51,7 @@ const commentSchema = new mongoose.Schema(
                 "REJECTED",
                 "SPAM"
             ],
-            default: "APPROVED"
+            default: "PENDING"
         },
 
         isEdited: {

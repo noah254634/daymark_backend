@@ -26,7 +26,7 @@ router.get("/:idOrSlug/articles", getCategoryArticles);
 router.post(
     "/",
     authenticate,
-    authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+    authorize("SUPER_ADMIN", "ADMIN"),
     validateCreateCategory,
     createCategory
 );
@@ -34,14 +34,14 @@ router.post(
 router.route("/:id")
     .put(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateCategoryId,
         validateUpdateCategory,
         updateCategory
     )
     .patch(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateCategoryId,
         validateUpdateCategory,
         updateCategory

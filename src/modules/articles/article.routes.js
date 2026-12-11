@@ -79,7 +79,7 @@ router.route("/:id")
     )
     .delete(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateArticleId,
         archiveArticle
     );

@@ -26,7 +26,7 @@ router.get("/:idOrSlug/articles", getTagArticles);
 router.post(
     "/",
     authenticate,
-    authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+    authorize("SUPER_ADMIN", "ADMIN"),
     validateCreateTag,
     createTag
 );
@@ -34,14 +34,14 @@ router.post(
 router.route("/:id")
     .put(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateTagId,
         validateUpdateTag,
         updateTag
     )
     .patch(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateTagId,
         validateUpdateTag,
         updateTag

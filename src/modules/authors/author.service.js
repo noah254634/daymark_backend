@@ -19,7 +19,7 @@ class AuthorService {
         const [authors, total] = await Promise.all([
             Author.find(filter)
                 .populate("profileImage", "publicUrl altText")
-                .populate("user", "name email role")
+                .populate("user", "name")
                 .sort({ name: 1 })
                 .skip(skip)
                 .limit(limit)
@@ -36,7 +36,7 @@ class AuthorService {
 
         const author = await Author.findOne(query)
             .populate("profileImage", "publicUrl altText")
-            .populate("user", "name email role")
+            .populate("user", "name")
             .lean();
 
         if (!author) {
@@ -112,7 +112,7 @@ class AuthorService {
             runValidators: true
         })
             .populate("profileImage", "publicUrl altText")
-            .populate("user", "name email role");
+            .populate("user", "name");
 
         if (!author) {
             throw new ApiError(404, "Author not found");

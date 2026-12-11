@@ -1,6 +1,7 @@
 import Article from "./article.model.js";
 import Author from "../authors/author.model.js";
 import Category from "../categories/category.model.js";
+import Tag from "../tags/tags.model.js";
 import User from "../users/user.model.js";
 import ApiError from "../../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta, slugify, isValidObjectId } from "../../utils/helpers.js";
@@ -29,6 +30,42 @@ const ALLOWED_UPDATE_FIELDS = [
     "seo"
 ];
 
+const EDITOR_DRAFT_UPDATE_FIELDS = new Set([
+    "title",
+    "slug",
+    "excerpt",
+    "content",
+    "category",
+    "tags",
+    "featuredImage",
+    "status"
+]);
+
+const EDITOR_CREATE_FIELDS = new Set([
+    "title",
+    "slug",
+    "excerpt",
+    "content",
+    "category",
+    "tags",
+    "featuredImage",
+    "status"
+]);
+
+const isOwnArticleRole = (role) => ["EDITOR", "JOURNALIST"].includes(role);
+
+const toEditorSubmissionSummary = (article) => {
+    const data = article?.toObject ? article.toObject() : article;
+    return {
+        _id: data._id,
+        title: data.title,
+        slug: data.slug,
+        status: data.status,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt
+    };
+};
+
 const calculateReadingTime = (content) => {
     let text = "";
     if (typeof content === "string") {
@@ -49,6 +86,10 @@ const toPublicArticle = (article) => {
     delete publicArticle.contributors;
     delete publicArticle.createdBy;
     delete publicArticle.updatedBy;
+    delete publicArticle.viewCount;
+    delete publicArticle.uniqueReaderCount;
+    delete publicArticle.totalReadSeconds;
+    delete publicArticle.readSessionCount;
     return {
         ...publicArticle,
         byline: publicArticle.byline || DEFAULT_PUBLIC_BYLINE
@@ -72,7 +113,7 @@ class ArticleService {
             filter.status = query.status.toUpperCase();
         }
 
-        if (includeUnpublished && user?.role === "JOURNALIST") {
+        if (includeUnpublished && isOwnArticleRole(user?.role)) {
             filter.createdBy = user._id;
         }
 
@@ -85,8 +126,16 @@ class ArticleService {
             }
         }
 
-        if (query.tag && isValidObjectId(query.tag)) {
-            filter.tags = query.tag;
+        if (query.tag) {
+            if (isValidObjectId(query.tag)) {
+                filter.tags = query.tag;
+            } else {
+                const tag = await Tag.findOne({ slug: query.tag.toLowerCase() })
+                    .select("_id")
+                    .lean();
+                if (tag) filter.tags = tag._id;
+                else filter._id = null;
+            }
         }
 
         if (query.author && isValidObjectId(query.author)) {
@@ -95,7 +144,7 @@ class ArticleService {
 
         if (
             includeUnpublished &&
-            user?.role !== "JOURNALIST" &&
+            !isOwnArticleRole(user?.role) &&
             query.createdBy &&
             isValidObjectId(query.createdBy)
         ) {
@@ -122,16 +171,25 @@ class ArticleService {
         const sortOptions = { [sortField]: sortOrder, createdAt: -1 };
 
         const articlesQuery = Article.find(filter)
-            .populate("category", "name slug")
-            .populate("tags", "name slug")
-            .populate("featuredImage", "publicUrl altText caption")
             .sort(sortOptions)
             .skip(skip)
             .limit(limit);
         if (includeUnpublished) {
-            articlesQuery.populate("author", "name slug profileImage biography");
+            if (user?.role === "EDITOR") {
+                articlesQuery.select("_id title slug status createdAt updatedAt");
+            } else {
+                articlesQuery
+                    .populate("author", "name slug profileImage biography")
+                    .populate("category", "name slug")
+                    .populate("tags", "name slug")
+                    .populate("featuredImage", "publicUrl altText caption");
+            }
         } else {
-            articlesQuery.select("-author -contributors");
+            articlesQuery
+                .select("-author -contributors")
+                .populate("category", "name slug")
+                .populate("tags", "name slug")
+                .populate("featuredImage", "publicUrl altText caption");
         }
 
         const [articles, total] = await Promise.all([
@@ -202,21 +260,31 @@ class ArticleService {
             ? { _id: idOrSlug }
             : { slug: idOrSlug.toLowerCase() };
 
-        if (user.role === "JOURNALIST") {
+        if (isOwnArticleRole(user.role)) {
             query.createdBy = user._id;
         }
 
-        const article = await Article.findOne(query)
-            .populate("author", "name slug profileImage biography socialLinks")
-            .populate("contributors", "name slug profileImage")
+        let articleQuery = Article.findOne(query)
             .populate("category", "name slug description")
             .populate("tags", "name slug")
-            .populate("featuredImage", "publicUrl altText caption width height")
-            .populate("createdBy", "name email")
-            .populate("updatedBy", "name email");
+            .populate("featuredImage", "publicUrl altText caption width height");
+
+        if (user.role !== "EDITOR") {
+            articleQuery = articleQuery
+                .populate("author", "name slug profileImage biography socialLinks")
+                .populate("contributors", "name slug profileImage")
+                .populate("createdBy", "name email")
+                .populate("updatedBy", "name email");
+        }
+
+        const article = await articleQuery;
 
         if (!article) {
             throw new ApiError(404, "Article not found");
+        }
+
+        if (user.role === "EDITOR" && article.status !== "DRAFT") {
+            throw new ApiError(403, "Submitted articles are read-only. Editors may only edit their own drafts.");
         }
 
         return article;
@@ -242,6 +310,20 @@ class ArticleService {
             readingTimeMinutes,
             seo
         } = data;
+        const isEditorSubmitter = actor?.role === "EDITOR";
+        const editorStatus = status || "DRAFT";
+
+        if (isEditorSubmitter) {
+            const restrictedField = Object.keys(data).find(
+                (field) => !EDITOR_CREATE_FIELDS.has(field)
+            );
+            if (restrictedField) {
+                throw new ApiError(403, `Editors cannot set article field: ${restrictedField}`);
+            }
+            if (!["DRAFT", "IN_REVIEW"].includes(editorStatus.toUpperCase())) {
+                throw new ApiError(403, "Editors may only create drafts or submit their own articles for review.");
+            }
+        }
 
         // Resolve author: use passed author or find author profile for current user
         let authorId = author;
@@ -281,8 +363,10 @@ class ArticleService {
         }
 
         const finalReadingTime = readingTimeMinutes || calculateReadingTime(content);
-        const articleStatus = getStatusForActor(status || "DRAFT", actor);
-        let finalPublishedAt = publishedAt || null;
+        const articleStatus = isEditorSubmitter
+            ? editorStatus.toUpperCase()
+            : getStatusForActor(status || "DRAFT", actor);
+        let finalPublishedAt = isEditorSubmitter ? null : publishedAt || null;
 
         if (articleStatus === "PUBLISHED" && !finalPublishedAt) {
             finalPublishedAt = new Date();
@@ -294,25 +378,29 @@ class ArticleService {
             excerpt,
             content,
             author: authorId,
-            contributors: contributors || [],
+            contributors: isEditorSubmitter ? [] : contributors || [],
             category,
             tags: tags || [],
             featuredImage: featuredImage || null,
             status: articleStatus,
-            isFeatured: isFeatured || false,
-            isBreaking: isBreaking || false,
+            isFeatured: isEditorSubmitter ? false : isFeatured || false,
+            isBreaking: isEditorSubmitter ? false : isBreaking || false,
             publishedAt: finalPublishedAt,
-            scheduledAt: scheduledAt || null,
+            scheduledAt: isEditorSubmitter ? null : scheduledAt || null,
             readingTimeMinutes: finalReadingTime,
-            seo: seo || {},
+            seo: isEditorSubmitter ? {} : seo || {},
             createdBy: userId
         });
 
-        return await Article.findById(article._id)
+        const createdArticle = await Article.findById(article._id)
             .populate("author", "name slug profileImage")
             .populate("category", "name slug")
             .populate("tags", "name slug")
             .populate("featuredImage", "publicUrl altText");
+
+        return isEditorSubmitter
+            ? toEditorSubmissionSummary(createdArticle)
+            : createdArticle;
     }
 
     async updateArticle(id, data, actor) {
@@ -327,14 +415,32 @@ class ArticleService {
             throw new ApiError(400, `Unsupported article update field: ${unsupportedField}`);
         }
 
+        if (actor?.role === "EDITOR") {
+            const restrictedField = Object.keys(data).find(
+                (field) => !EDITOR_DRAFT_UPDATE_FIELDS.has(field)
+            );
+            if (restrictedField) {
+                throw new ApiError(403, `Editors cannot update article field: ${restrictedField}`);
+            }
+            if (
+                data.status &&
+                !["DRAFT", "IN_REVIEW"].includes(data.status.toUpperCase())
+            ) {
+                throw new ApiError(403, "Editors may only save drafts or submit articles for review.");
+            }
+        }
+
         const filter = { _id: id };
-        if (actor?.role === "JOURNALIST") {
+        if (isOwnArticleRole(actor?.role)) {
             filter.createdBy = actor._id;
         }
 
         const currentArticle = await Article.findOne(filter).select("status publishedAt");
         if (!currentArticle) {
             throw new ApiError(404, "Article not found");
+        }
+        if (actor?.role === "EDITOR" && currentArticle.status !== "DRAFT") {
+            throw new ApiError(403, "Submitted articles are read-only. Editors may only edit their own drafts.");
         }
         if (
             (currentArticle.status === "PUBLISHED" || currentArticle.publishedAt) &&
@@ -344,7 +450,10 @@ class ArticleService {
         }
 
         const updates = {};
-        for (const field of ALLOWED_UPDATE_FIELDS) {
+        const allowedFields = actor?.role === "EDITOR"
+            ? EDITOR_DRAFT_UPDATE_FIELDS
+            : ALLOWED_UPDATE_FIELDS;
+        for (const field of allowedFields) {
             if (Object.prototype.hasOwnProperty.call(data, field)) {
                 updates[field] = data[field];
             }
@@ -390,13 +499,28 @@ class ArticleService {
             throw new ApiError(404, "Article not found");
         }
 
-        return article;
+        return actor?.role === "EDITOR"
+            ? toEditorSubmissionSummary(article)
+            : article;
     }
 
     async updateStatus(id, status, actor) {
-        const currentArticle = await Article.findById(id).select("status publishedAt");
+        const filter = { _id: id };
+        if (isOwnArticleRole(actor?.role)) {
+            filter.createdBy = actor._id;
+        }
+        const currentArticle = await Article.findOne(filter).select("status publishedAt");
         if (!currentArticle) {
             throw new ApiError(404, "Article not found");
+        }
+        if (
+            actor?.role === "EDITOR" &&
+            (
+                currentArticle.status !== "DRAFT" ||
+                !["DRAFT", "IN_REVIEW"].includes(status.toUpperCase())
+            )
+        ) {
+            throw new ApiError(403, "Editors may only submit their own drafts for review.");
         }
         if (
             (currentArticle.status === "PUBLISHED" || currentArticle.publishedAt) &&
@@ -412,7 +536,7 @@ class ArticleService {
             updates.publishedAt = new Date();
         }
 
-        const article = await Article.findByIdAndUpdate(id, updates, {
+        const article = await Article.findOneAndUpdate(filter, updates, {
             new: true,
             runValidators: true
         })
@@ -423,7 +547,9 @@ class ArticleService {
             throw new ApiError(404, "Article not found");
         }
 
-        return article;
+        return actor?.role === "EDITOR"
+            ? toEditorSubmissionSummary(article)
+            : article;
     }
 
     async archiveArticle(id, actor) {

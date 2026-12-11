@@ -136,10 +136,16 @@ class MediaService {
         };
     }
 
-    async confirmMediaUpload(mediaId, { width, height, durationSeconds } = {}) {
+    async confirmMediaUpload(mediaId, actor, { width, height, durationSeconds } = {}) {
         const media = await Media.findById(mediaId);
         if (!media) {
             throw new ApiError(404, "Media not found");
+        }
+        if (
+            !["SUPER_ADMIN", "ADMIN"].includes(actor?.role) &&
+            media.uploadedBy.toString() !== actor?._id?.toString()
+        ) {
+            throw new ApiError(403, "You can only confirm your own media uploads");
         }
 
         if (media.storageProvider === "R2") {
@@ -164,9 +170,10 @@ class MediaService {
         return media;
     }
 
-    async getAllMedia(query) {
+    async getAllMedia(query, actor) {
         const { page, limit, skip } = parsePagination(query);
         const filter = {};
+        const isAdmin = ["SUPER_ADMIN", "ADMIN"].includes(actor?.role);
 
         if (query.mediaType) {
             filter.mediaType = query.mediaType.toUpperCase();
@@ -176,8 +183,10 @@ class MediaService {
             filter.storageProvider = query.storageProvider.toUpperCase();
         }
 
-        if (query.uploadedBy && isValidObjectId(query.uploadedBy)) {
+        if (isAdmin && query.uploadedBy && isValidObjectId(query.uploadedBy)) {
             filter.uploadedBy = query.uploadedBy;
+        } else if (!isAdmin) {
+            filter.uploadedBy = actor._id;
         }
 
         if (query.isActive !== undefined) {
@@ -196,7 +205,7 @@ class MediaService {
 
         const [media, total] = await Promise.all([
             Media.find(filter)
-                .populate("uploadedBy", "name email")
+                .populate("uploadedBy", "name")
                 .sort({ createdAt: -1 })
                 .skip(skip)
                 .limit(limit)
@@ -208,9 +217,13 @@ class MediaService {
         return { media, meta };
     }
 
-    async getMediaById(id) {
-        const media = await Media.findById(id)
-            .populate("uploadedBy", "name email")
+    async getMediaById(id, actor) {
+        const filter = { _id: id };
+        if (!["SUPER_ADMIN", "ADMIN"].includes(actor?.role)) {
+            filter.uploadedBy = actor._id;
+        }
+        const media = await Media.findOne(filter)
+            .populate("uploadedBy", "name")
             .lean();
 
         if (!media) {
@@ -220,9 +233,14 @@ class MediaService {
         return media;
     }
 
-    async updateMedia(id, data) {
+    async updateMedia(id, data, actor) {
         const { altText, caption, width, height, isActive } = data;
         const updates = {};
+        const filter = { _id: id };
+
+        if (!["SUPER_ADMIN", "ADMIN"].includes(actor?.role)) {
+            filter.uploadedBy = actor._id;
+        }
 
         if (altText !== undefined) updates.altText = altText;
         if (caption !== undefined) updates.caption = caption;
@@ -230,10 +248,10 @@ class MediaService {
         if (height !== undefined) updates.height = height;
         if (isActive !== undefined) updates.isActive = isActive;
 
-        const media = await Media.findByIdAndUpdate(id, updates, {
+        const media = await Media.findOneAndUpdate(filter, updates, {
             new: true,
             runValidators: true
-        }).populate("uploadedBy", "name email");
+        }).populate("uploadedBy", "name");
 
         if (!media) {
             throw new ApiError(404, "Media not found");

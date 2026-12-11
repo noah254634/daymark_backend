@@ -86,7 +86,8 @@ class CommentService {
 
         const [comments, total] = await Promise.all([
             Comment.find(filter)
-                .populate("user", "name email role")
+                .populate("user", "name")
+                .populate("article", "title slug")
                 .sort({ createdAt: -1 })
                 .skip(skip)
                 .limit(limit)
@@ -100,7 +101,7 @@ class CommentService {
 
     async getCommentById(id) {
         const comment = await Comment.findById(id)
-            .populate("user", "name email")
+            .populate("user", "name")
             .populate("article", "title slug")
             .populate("parentComment")
             .lean();
@@ -110,7 +111,7 @@ class CommentService {
         }
 
         const replies = await Comment.find({ parentComment: id, status: "APPROVED" })
-            .populate("user", "name email")
+            .populate("user", "name")
             .sort({ createdAt: 1 })
             .lean();
 
@@ -132,7 +133,7 @@ class CommentService {
             const parent = await Comment.findOne({
                 _id: parentComment,
                 article,
-                status: "APPROVED"
+                status: "PENDING"
             });
             if (!parent) {
                 throw new ApiError(404, "Parent comment not found");

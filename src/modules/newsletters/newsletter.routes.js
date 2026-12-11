@@ -21,7 +21,7 @@ router.post("/subscribe", validateEmailInput, subscribe);
 router.post("/unsubscribe", validateEmailInput, unsubscribe);
 
 // Protected subscriber management
-router.get("/", authenticate, authorize("SUPER_ADMIN", "ADMIN", "EDITOR"), getSubscribers);
+router.get("/", authenticate, authorize("SUPER_ADMIN", "ADMIN"), getSubscribers);
 
 router.route("/:id")
     .patch(

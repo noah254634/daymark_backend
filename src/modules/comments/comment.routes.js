@@ -23,7 +23,7 @@ const router = express.Router();
 router.get(
     "/moderation",
     authenticate,
-    authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+    authorize("SUPER_ADMIN", "ADMIN"),
     getModerationComments
 );
 
@@ -32,15 +32,15 @@ router.route("/")
     .post(optionalAuthenticate, validateCreateComment, createComment);
 
 router.route("/:id")
-    .get(authenticate, authorize("SUPER_ADMIN", "ADMIN", "EDITOR"), validateCommentId, getCommentById)
-    .put(authenticate, validateCommentId, validateUpdateCommentBody, updateComment)
-    .delete(authenticate, authorize("SUPER_ADMIN", "ADMIN", "EDITOR"), validateCommentId, deleteComment);
+    .get(authenticate, authorize("SUPER_ADMIN", "ADMIN"), validateCommentId, getCommentById)
+    .put(authenticate, authorize("SUPER_ADMIN", "ADMIN"), validateCommentId, validateUpdateCommentBody, updateComment)
+    .delete(authenticate, authorize("SUPER_ADMIN", "ADMIN"), validateCommentId, deleteComment);
 
 // Moderation route
 router.patch(
     "/:id/status",
     authenticate,
-    authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+    authorize("SUPER_ADMIN", "ADMIN"),
     validateCommentId,
     validateCommentStatus,
     updateCommentStatus

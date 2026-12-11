@@ -10,10 +10,8 @@ export const getSubscribers = asyncHandler(async (req, res) => {
 export const subscribe = asyncHandler(async (req, res) => {
     const result = await newsletterService.subscribe(req.body);
     const message = result.alreadySubscribed
-        ? "You are already subscribed to the newsletter"
-        : result.resubscribed
-            ? "Successfully re-subscribed to the newsletter"
-            : "Successfully subscribed to the newsletter";
+        ? "This email is already on the Daymark updates list"
+        : "Interest in Daymark email updates recorded";
 
     const statusCode = result.created ? 201 : 200;
     return res.status(statusCode).json(new ApiResponse(statusCode, message, result.subscriber));

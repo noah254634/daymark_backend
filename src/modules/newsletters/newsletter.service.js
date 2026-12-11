@@ -41,9 +41,10 @@ class NewsletterService {
                 return { subscriber, alreadySubscribed: true };
             }
 
-            subscriber.status = "ACTIVE";
+            subscriber.status = "PENDING";
             subscriber.unsubscribedAt = null;
             subscriber.subscribedAt = new Date();
+            subscriber.confirmedAt = null;
             if (source) subscriber.source = source;
             await subscriber.save();
 
@@ -52,7 +53,7 @@ class NewsletterService {
 
         subscriber = await Newsletter.create({
             email: normalizedEmail,
-            status: "ACTIVE",
+            status: "PENDING",
             source: source || "WEBSITE",
             subscribedAt: new Date()
         });
@@ -79,8 +80,11 @@ class NewsletterService {
         const updates = { status: status.toUpperCase() };
         if (updates.status === "UNSUBSCRIBED") {
             updates.unsubscribedAt = new Date();
+        } else if (updates.status === "PENDING") {
+            updates.confirmedAt = null;
+            updates.unsubscribedAt = null;
         } else if (updates.status === "ACTIVE") {
-            updates.confirmedAt = new Date();
+            updates.unsubscribedAt = null;
         }
 
         const subscriber = await Newsletter.findByIdAndUpdate(id, updates, {

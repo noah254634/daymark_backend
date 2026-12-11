@@ -13,24 +13,24 @@ export const requestUploadUrl = asyncHandler(async (req, res) => {
 });
 
 export const confirmUpload = asyncHandler(async (req, res) => {
-    const media = await mediaService.confirmMediaUpload(req.params.id, req.body);
+    const media = await mediaService.confirmMediaUpload(req.params.id, req.user, req.body);
     return res.status(200).json(
         new ApiResponse(200, "Media upload confirmed and activated", media)
     );
 });
 
 export const getMediaList = asyncHandler(async (req, res) => {
-    const { media, meta } = await mediaService.getAllMedia(req.query);
+    const { media, meta } = await mediaService.getAllMedia(req.query, req.user);
     return res.status(200).json(new ApiResponse(200, "Media files retrieved successfully", media, meta));
 });
 
 export const getMediaById = asyncHandler(async (req, res) => {
-    const media = await mediaService.getMediaById(req.params.id);
+    const media = await mediaService.getMediaById(req.params.id, req.user);
     return res.status(200).json(new ApiResponse(200, "Media retrieved successfully", media));
 });
 
 export const updateMedia = asyncHandler(async (req, res) => {
-    const media = await mediaService.updateMedia(req.params.id, req.body);
+    const media = await mediaService.updateMedia(req.params.id, req.body, req.user);
     return res.status(200).json(new ApiResponse(200, "Media updated successfully", media));
 });
 

@@ -16,9 +16,20 @@ import authorize from "../../middleware/authorize.js";
 
 const router = express.Router();
 
-// Public media retrieval
-router.get("/", getMediaList);
-router.get("/:id", validateMediaId, getMediaById);
+// Staff media retrieval
+router.get(
+    "/",
+    authenticate,
+    authorize("SUPER_ADMIN", "ADMIN", "EDITOR", "JOURNALIST"),
+    getMediaList
+);
+router.get(
+    "/:id",
+    authenticate,
+    authorize("SUPER_ADMIN", "ADMIN", "EDITOR", "JOURNALIST"),
+    validateMediaId,
+    getMediaById
+);
 
 // Protected upload and media management
 router.post(
@@ -32,6 +43,7 @@ router.post(
 router.post(
     "/:id/confirm",
     authenticate,
+    authorize("SUPER_ADMIN", "ADMIN", "EDITOR", "JOURNALIST"),
     validateMediaId,
     confirmUpload
 );
@@ -39,13 +51,13 @@ router.post(
 router.route("/:id")
     .put(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateMediaId,
         updateMedia
     )
     .patch(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateMediaId,
         updateMedia
     )

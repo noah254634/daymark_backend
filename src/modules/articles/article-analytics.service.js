@@ -109,14 +109,7 @@ class ArticleAnalyticsService {
 
                     result = {
                         counted: true,
-                        activeSeconds: nextActiveSeconds,
-                        viewCount: (article.viewCount ?? 0) + (increments.viewCount ?? 0),
-                        uniqueReaderCount:
-                            (article.uniqueReaderCount ?? 0) + (increments.uniqueReaderCount ?? 0),
-                        totalReadSeconds:
-                            (article.totalReadSeconds ?? 0) + (increments.totalReadSeconds ?? 0),
-                        readSessionCount:
-                            (article.readSessionCount ?? 0) + (increments.readSessionCount ?? 0)
+                        activeSeconds: nextActiveSeconds
                     };
                 });
 

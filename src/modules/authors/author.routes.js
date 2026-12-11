@@ -34,14 +34,14 @@ router.post(
 router.route("/:id")
     .put(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateAuthorId,
         validateUpdateAuthor,
         updateAuthor
     )
     .patch(
         authenticate,
-        authorize("SUPER_ADMIN", "ADMIN", "EDITOR"),
+        authorize("SUPER_ADMIN", "ADMIN"),
         validateAuthorId,
         validateUpdateAuthor,
         updateAuthor

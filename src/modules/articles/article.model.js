@@ -183,6 +183,13 @@ articleSchema.index({
     publishedAt: -1
 });
 
+// Homepage trending stories are sorted by view count among published articles.
+articleSchema.index({
+    status: 1,
+    viewCount: -1,
+    publishedAt: -1
+});
+
 // Category-based article discovery.
 articleSchema.index({
     category: 1,

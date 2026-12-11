@@ -1,28 +1,56 @@
 import User from "../modules/users/user.model.js";
 import ApiError from "../utils/ApiError.js";
 import asyncHandler from "../utils/asyncHandler.js";
-import { verifyToken } from "../utils/auth.js";
+import { getClearCookieOptions, verifyToken } from "../utils/auth.js";
 
-const getRequestToken = (req) => {
-    if (req.cookies?.token) return req.cookies.token;
-    if (req.headers.authorization?.startsWith("Bearer ")) {
-        return req.headers.authorization.split(" ")[1];
+const getRequestTokens = (req) => {
+    const tokens = [];
+    if (typeof req.cookies?.token === "string" && req.cookies.token) {
+        tokens.push({ token: req.cookies.token, source: "cookie" });
     }
-    return null;
+
+    const authorization = req.headers.authorization;
+    const bearerToken = typeof authorization === "string"
+        ? authorization.match(/^Bearer\s+(.+)$/i)?.[1]
+        : null;
+    if (bearerToken) {
+        tokens.push({ token: bearerToken, source: "bearer" });
+    }
+
+    return tokens;
+};
+
+const verifyRequestToken = (req, res) => {
+    const candidates = getRequestTokens(req);
+    const errors = [];
+
+    for (const candidate of candidates) {
+        try {
+            const decoded = verifyToken(candidate.token);
+            if (candidate.source === "bearer" && req.cookies?.token) {
+                res.clearCookie("token", getClearCookieOptions());
+            }
+            return { decoded, errors, hasToken: true };
+        } catch (error) {
+            errors.push(error);
+        }
+    }
+
+    if (req.cookies?.token) {
+        res.clearCookie("token", getClearCookieOptions());
+    }
+
+    return { decoded: null, errors, hasToken: candidates.length > 0 };
 };
 
 const authenticate = asyncHandler(async (req, res, next) => {
-    const token = getRequestToken(req);
-
-    if (!token) {
+    const { decoded, errors, hasToken } = verifyRequestToken(req, res);
+    if (!hasToken) {
         throw new ApiError(401, "Access denied. No authentication session or token provided");
     }
 
-    let decoded;
-    try {
-        decoded = verifyToken(token);
-    } catch (err) {
-        if (err.name === "TokenExpiredError") {
+    if (!decoded) {
+        if (errors.length > 0 && errors.every((error) => error.name === "TokenExpiredError")) {
             throw new ApiError(401, "Authentication session has expired. Please log in again");
         }
         throw new ApiError(401, "Invalid authentication token");
@@ -30,10 +58,12 @@ const authenticate = asyncHandler(async (req, res, next) => {
 
     const user = await User.findById(decoded.id);
     if (!user) {
+        res.clearCookie("token", getClearCookieOptions());
         throw new ApiError(401, "User associated with this session no longer exists");
     }
 
     if (!user.isActive) {
+        res.clearCookie("token", getClearCookieOptions());
         throw new ApiError(403, "Your account has been deactivated. Please contact support");
     }
 
@@ -42,15 +72,8 @@ const authenticate = asyncHandler(async (req, res, next) => {
 });
 
 export const optionalAuthenticate = asyncHandler(async (req, res, next) => {
-    const token = getRequestToken(req);
-    if (!token) return next();
-
-    let decoded;
-    try {
-        decoded = verifyToken(token);
-    } catch {
-        return next();
-    }
+    const { decoded } = verifyRequestToken(req, res);
+    if (!decoded) return next();
 
     const user = await User.findById(decoded.id);
     if (user?.isActive) req.user = user;

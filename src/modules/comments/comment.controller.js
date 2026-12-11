@@ -19,7 +19,7 @@ export const getCommentById = asyncHandler(async (req, res) => {
 
 export const createComment = asyncHandler(async (req, res) => {
     const comment = await commentService.createComment(req.body, req.user);
-    return res.status(201).json(new ApiResponse(201, "Comment posted successfully", comment));
+    return res.status(201).json(new ApiResponse(201, "Comment submitted for moderation", comment));
 });
 
 export const updateComment = asyncHandler(async (req, res) => {
