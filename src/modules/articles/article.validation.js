@@ -55,8 +55,43 @@ export const validateArticleTracking = (req, res, next) => {
     next();
 };
 
+const validateSeoFields = (seo) => {
+    if (seo === undefined) return;
+    if (!seo || typeof seo !== "object" || Array.isArray(seo)) {
+        throw new ApiError(400, "Article seo must be a JSON object");
+    }
+    if (seo.metaTitle !== undefined && (typeof seo.metaTitle !== "string" || seo.metaTitle.trim().length > 70)) {
+        throw new ApiError(400, "SEO meta title must be a string of at most 70 characters");
+    }
+    if (
+        seo.metaDescription !== undefined &&
+        (typeof seo.metaDescription !== "string" || seo.metaDescription.trim().length > 170)
+    ) {
+        throw new ApiError(400, "SEO meta description must be a string of at most 170 characters");
+    }
+    if (
+        seo.keywords !== undefined &&
+        (!Array.isArray(seo.keywords) || seo.keywords.some((kw) => typeof kw !== "string"))
+    ) {
+        throw new ApiError(400, "SEO keywords must be an array of strings");
+    }
+};
+
+const validateTagsField = (tags) => {
+    if (tags === undefined) return;
+    if (!Array.isArray(tags)) {
+        throw new ApiError(400, "Article tags must be an array");
+    }
+    const hasInvalidTag = tags.some(
+        (tag) => typeof tag !== "string" || tag.trim().length === 0 || tag.trim().length > 60
+    );
+    if (hasInvalidTag) {
+        throw new ApiError(400, "Each tag must be a non-empty string up to 60 characters");
+    }
+};
+
 export const validateCreateArticle = (req, res, next) => {
-    const { title, excerpt, content, category, author } = req.body;
+    const { title, excerpt, content, category, author, seo, tags } = req.body;
 
     if (!title || typeof title !== "string" || title.trim().length < 5) {
         throw new ApiError(400, "Article title must be at least 5 characters long");
@@ -83,6 +118,9 @@ export const validateCreateArticle = (req, res, next) => {
         throw new ApiError(400, `Invalid article status. Allowed: ${ALLOWED_STATUSES.join(", ")}`);
     }
 
+    validateSeoFields(seo);
+    validateTagsField(tags);
+
     next();
 };
 
@@ -96,7 +134,7 @@ export const validateUpdateArticle = (req, res, next) => {
         throw new ApiError(400, `Unsupported article update field: ${unsupportedField}`);
     }
 
-    const { title, category, status } = req.body;
+    const { title, category, status, seo, tags } = req.body;
 
     if (title !== undefined && (typeof title !== "string" || title.trim().length < 5)) {
         throw new ApiError(400, "Article title must be at least 5 characters long");
@@ -109,6 +147,9 @@ export const validateUpdateArticle = (req, res, next) => {
     if (status !== undefined && !ALLOWED_STATUSES.includes(status)) {
         throw new ApiError(400, `Invalid article status. Allowed: ${ALLOWED_STATUSES.join(", ")}`);
     }
+
+    validateSeoFields(seo);
+    validateTagsField(tags);
 
     next();
 };

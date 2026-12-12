@@ -2,6 +2,7 @@ import Article from "./article.model.js";
 import Author from "../authors/author.model.js";
 import Category from "../categories/category.model.js";
 import Tag from "../tags/tags.model.js";
+import Media from "../media/media.model.js";
 import User from "../users/user.model.js";
 import ApiError from "../../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta, slugify, isValidObjectId } from "../../utils/helpers.js";
@@ -64,6 +65,81 @@ const toEditorSubmissionSummary = (article) => {
         createdAt: data.createdAt,
         updatedAt: data.updatedAt
     };
+};
+
+const validateFeaturedImage = async (mediaId, actor) => {
+    if (!mediaId) return;
+    if (!isValidObjectId(mediaId)) {
+        throw new ApiError(400, "Featured image must reference a valid media item");
+    }
+
+    const media = await Media.findById(mediaId).select("isActive publicUrl uploadedBy");
+    if (!media || !media.isActive || !media.publicUrl) {
+        throw new ApiError(400, "Featured image must be an active upload with a public URL");
+    }
+
+    if (
+        !["SUPER_ADMIN", "ADMIN"].includes(actor?.role) &&
+        media.uploadedBy.toString() !== actor?._id?.toString()
+    ) {
+        throw new ApiError(403, "You can only attach your own uploaded media");
+    }
+};
+
+const normalizeSeoInput = (seo) => {
+    if (!seo || typeof seo !== "object") return {};
+    return {
+        metaTitle: typeof seo.metaTitle === "string" ? seo.metaTitle.trim() : "",
+        metaDescription: typeof seo.metaDescription === "string" ? seo.metaDescription.trim() : "",
+        keywords: Array.isArray(seo.keywords)
+            ? [...new Set(seo.keywords.map((kw) => kw.trim()).filter(Boolean))]
+            : []
+    };
+};
+
+const resolveTagIds = async (tagsInput) => {
+    if (!Array.isArray(tagsInput)) return [];
+
+    const resolvedIds = [];
+    const seenIds = new Set();
+
+    for (const rawTag of tagsInput) {
+        if (typeof rawTag !== "string") continue;
+        const trimmed = rawTag.trim();
+        if (!trimmed) continue;
+
+        if (isValidObjectId(trimmed)) {
+            if (!seenIds.has(trimmed)) {
+                seenIds.add(trimmed);
+                resolvedIds.push(trimmed);
+            }
+            continue;
+        }
+
+        const tagSlug = slugify(trimmed);
+        if (!tagSlug) continue;
+
+        let tagDoc = await Tag.findOne({ slug: tagSlug }).select("_id").lean();
+        if (!tagDoc) {
+            try {
+                tagDoc = await Tag.create({ name: trimmed, slug: tagSlug, isActive: true });
+            } catch (err) {
+                if (err?.code === 11000) {
+                    tagDoc = await Tag.findOne({ slug: tagSlug }).select("_id").lean();
+                } else {
+                    throw err;
+                }
+            }
+        }
+
+        const idStr = tagDoc?._id?.toString();
+        if (idStr && !seenIds.has(idStr)) {
+            seenIds.add(idStr);
+            resolvedIds.push(tagDoc._id);
+        }
+    }
+
+    return resolvedIds;
 };
 
 const calculateReadingTime = (content) => {
@@ -325,6 +401,8 @@ class ArticleService {
             }
         }
 
+        await validateFeaturedImage(featuredImage, actor);
+
         // Resolve author: use passed author or find author profile for current user
         let authorId = author;
         if (!authorId && userId) {
@@ -372,6 +450,8 @@ class ArticleService {
             finalPublishedAt = new Date();
         }
 
+        const resolvedTags = await resolveTagIds(tags);
+
         const article = await Article.create({
             title,
             slug: finalSlug,
@@ -380,7 +460,7 @@ class ArticleService {
             author: authorId,
             contributors: isEditorSubmitter ? [] : contributors || [],
             category,
-            tags: tags || [],
+            tags: resolvedTags,
             featuredImage: featuredImage || null,
             status: articleStatus,
             isFeatured: isEditorSubmitter ? false : isFeatured || false,
@@ -388,7 +468,7 @@ class ArticleService {
             publishedAt: finalPublishedAt,
             scheduledAt: isEditorSubmitter ? null : scheduledAt || null,
             readingTimeMinutes: finalReadingTime,
-            seo: isEditorSubmitter ? {} : seo || {},
+            seo: isEditorSubmitter ? {} : normalizeSeoInput(seo),
             createdBy: userId
         });
 
@@ -442,6 +522,9 @@ class ArticleService {
         if (actor?.role === "EDITOR" && currentArticle.status !== "DRAFT") {
             throw new ApiError(403, "Submitted articles are read-only. Editors may only edit their own drafts.");
         }
+        if (Object.prototype.hasOwnProperty.call(data, "featuredImage")) {
+            await validateFeaturedImage(data.featuredImage, actor);
+        }
         if (
             (currentArticle.status === "PUBLISHED" || currentArticle.publishedAt) &&
             !canEditPublishedArticle(actor, currentArticle.publishedAt)
@@ -469,6 +552,14 @@ class ArticleService {
             if (duplicate) {
                 throw new ApiError(409, `Article with slug '${updates.slug}' already exists`);
             }
+        }
+
+        if (Object.prototype.hasOwnProperty.call(updates, "tags")) {
+            updates.tags = await resolveTagIds(updates.tags);
+        }
+
+        if (Object.prototype.hasOwnProperty.call(updates, "seo")) {
+            updates.seo = normalizeSeoInput(updates.seo);
         }
 
         if (updates.content && !updates.readingTimeMinutes) {

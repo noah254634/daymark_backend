@@ -21,6 +21,9 @@ const jwtSecret = configuredJwtSecret || randomBytes(32).toString("hex");
 const env = {
     PORT: process.env.PORT || 5000,
     NODE_ENV,
+    SITE_NAME: process.env.SITE_NAME || "Daymark",
+    SITE_URL: (process.env.SITE_URL || process.env.FRONTEND_URL || "http://localhost:5173").replace(/\/+$/, ""),
+    FRONTEND_DIST_PATH: process.env.FRONTEND_DIST_PATH || "",
     MONGO_URI: process.env.MONGO_URI,
     CORS_ORIGINS: process.env.CORS_ORIGINS || "",
 
